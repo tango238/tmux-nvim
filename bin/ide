@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# ==========================================================
+# IDE launcher — opens a tmux session with Neovim in IDE mode
+# ==========================================================
+# Usage:
+#   ide              Select project via fzf from ~/projects
+#   ide <directory>  Open specific directory
+#   ide .            Open current directory
+
+PROJECTS_DIR="${IDE_PROJECTS_DIR:-${HOME}/projects}"
+
+# ----------------------------------------------------------
+# Select or validate target directory
+# ----------------------------------------------------------
+if [[ $# -ge 1 ]]; then
+  TARGET="$(cd "$1" && pwd)"
+else
+  if ! command -v fzf &>/dev/null; then
+    echo "fzf not found. Specify a directory: ide <path>" >&2
+    exit 1
+  fi
+  if [[ ! -d "$PROJECTS_DIR" ]]; then
+    echo "Projects directory not found: $PROJECTS_DIR" >&2
+    echo "Set IDE_PROJECTS_DIR or create ~/projects" >&2
+    exit 1
+  fi
+  SELECTED="$(find "$PROJECTS_DIR" -mindepth 1 -maxdepth 1 -type d | sort | fzf --prompt="Select project: ")" || exit 0
+  TARGET="$SELECTED"
+fi
+
+if [[ ! -d "$TARGET" ]]; then
+  echo "Not a directory: $TARGET" >&2
+  exit 1
+fi
+
+# ----------------------------------------------------------
+# Derive tmux session name from directory
+# ----------------------------------------------------------
+SESSION_NAME="$(basename "$TARGET" | tr '.:' '__')"
+
+# ----------------------------------------------------------
+# Create or attach to tmux session
+# ----------------------------------------------------------
+if tmux has-session -t "=$SESSION_NAME" 2>/dev/null; then
+  # Session exists — attach or switch
+  if [[ -n "${TMUX:-}" ]]; then
+    tmux switch-client -t "=$SESSION_NAME"
+  else
+    tmux attach-session -t "=$SESSION_NAME"
+  fi
+else
+  # Create new session with NVIM_IDE=1
+  if [[ -n "${TMUX:-}" ]]; then
+    tmux new-session -d -s "$SESSION_NAME" -c "$TARGET" -e NVIM_IDE=1 "nvim"
+    tmux switch-client -t "=$SESSION_NAME"
+  else
+    tmux new-session -s "$SESSION_NAME" -c "$TARGET" -e NVIM_IDE=1 "nvim"
+  fi
+fi
